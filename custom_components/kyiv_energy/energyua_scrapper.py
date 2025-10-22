@@ -1,4 +1,10 @@
-"""Provides classes for scraping power off periods from the Energy UA website."""
+"""Provides classes for scraping power off periods from the Energy UA website.
+
+Note: Kyiv website uses a different URL format compared to Lviv:
+- Path: /cherga/ instead of /grupa/
+- Group format: "2-1" instead of "2.1" (dash instead of dot)
+Example: https://kyiv.energy-ua.info/cherga/6-1 for group 6.1
+"""
 
 import re
 
@@ -8,7 +14,7 @@ from bs4 import BeautifulSoup
 from .const import PowerOffGroup
 from .entities import PowerOffPeriod
 
-URL = "https://kyiv.energy-ua.info/grupa/{}"
+URL = "https://kyiv.energy-ua.info/cherga/{}"
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 class EnergyUaScrapper:
@@ -17,11 +23,13 @@ class EnergyUaScrapper:
     def __init__(self, group: PowerOffGroup) -> None:
         """Initialize the EnergyUaScrapper object."""
         self.group = group
+        # Convert group format from "2.1" to "2-1" for Kyiv URL
+        self.group_url = str(group).replace(".", "-")
 
     async def validate(self) -> bool:
         async with (
             aiohttp.ClientSession(headers={"User-Agent": USER_AGENT}) as session,
-            session.get(URL.format(self.group)) as response,
+            session.get(URL.format(self.group_url)) as response,
         ):
             return response.status == 200
 
@@ -45,7 +53,7 @@ class EnergyUaScrapper:
     async def get_power_off_periods(self) -> list[PowerOffPeriod]:
         async with (
             aiohttp.ClientSession(headers={"User-Agent": USER_AGENT}) as session,
-            session.get(URL.format(self.group)) as response,
+            session.get(URL.format(self.group_url)) as response,
         ):
             content = await response.text()
             soup = BeautifulSoup(content, "html.parser")
