@@ -3,7 +3,7 @@
     "name": "Kyiv Power Offline",
     "codeowners": ["@artjazz111"],
     "config_flow": true,
-    "documentation": "https://github.com/artjazz111/desktop-tutorial",
+    "documentation": "https://github.com/artjazz111/kyiv_energy_ua",
     "iot_class": "cloud_polling",
     "requirements": ["beautifulsoup4>=4.12.0"],
     "version": "1.0.0"

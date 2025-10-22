@@ -31,7 +31,7 @@
 
 1. Откройте HACS в Home Assistant
 2. Перейдите в **Integrations** → **...** (три точки) → **Custom repositories**
-3. Добавьте URL этого репозитория: `https://github.com/artjazz111/desktop-tutorial`
+3. Добавьте URL этого репозитория: `https://github.com/artjazz111/kyiv_energy_ua`
 4. Выберите **Integration** в качестве категории
 5. Найдите **Kyiv Power Offline** и установите
 
