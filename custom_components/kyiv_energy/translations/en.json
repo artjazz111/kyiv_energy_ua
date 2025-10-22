@@ -2,15 +2,15 @@
   "config": {
     "step": {
       "user": {
-        "title": "Setup Kyiv Energy Monitor",
-        "description": "Enter your power outage group number",
+        "title": "Setup Kyiv Power Outage Monitor",
+        "description": "Select your power outage group for Kyiv",
         "data": {
-          "group": "Outage Group"
+          "poweroff_group": "Outage Group"
         }
       }
     },
     "error": {
-      "cannot_connect": "Failed to connect",
+      "cannot_connect": "Failed to connect to EnergyUA website",
       "unknown": "Unknown error"
     },
     "abort": {

@@ -1,106 +1,81 @@
-"""Sensor platform for Kyiv Energy Monitor."""
-from __future__ import annotations
-
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from homeassistant.components.sensor import (
+    SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
-from .coordinator import KyivEnergyCoordinator
+from .const import STATE_OFF, STATE_ON
+from .coordinator import KyivPowerOffCoordinator
 
-
-@dataclass
-class KyivEnergySensorEntityDescription(SensorEntityDescription):
-    """Describes Kyiv Energy sensor entity."""
-
-    value_fn: Callable[[dict[str, Any]], Any] | None = None
+LOGGER = logging.getLogger(__name__)
 
 
-SENSORS: tuple[KyivEnergySensorEntityDescription, ...] = (
-    KyivEnergySensorEntityDescription(
-        key="status",
-        name="Power Status",
-        icon="mdi:power-plug",
-        value_fn=lambda data: "on" if not data.get("current_outage") else "off",
+@dataclass(frozen=True, kw_only=True)
+class KyivPowerOffSensorDescription(SensorEntityDescription):
+    """Kyiv PowerOff entity description."""
+
+    val_func: Callable[[KyivPowerOffCoordinator], Any]
+
+
+SENSOR_TYPES: tuple[KyivPowerOffSensorDescription, ...] = (
+    KyivPowerOffSensorDescription(
+        key="electricity",
+        icon="mdi:transmission-tower",
+        device_class=SensorDeviceClass.ENUM,
+        name="Power state",
+        options=[STATE_ON, STATE_OFF],
+        val_func=lambda coordinator: coordinator.current_state,
     ),
-    KyivEnergySensorEntityDescription(
-        key="current_group",
-        name="Current Outage Group",
-        icon="mdi:numeric",
-        value_fn=lambda data: data.get("group"),
+    KyivPowerOffSensorDescription(
+        key="next_poweroff",
+        icon="mdi:calendar-remove",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        name="Next power off",
+        val_func=lambda coordinator: coordinator.next_poweroff,
     ),
-    KyivEnergySensorEntityDescription(
-        key="next_outage",
-        name="Next Outage",
-        icon="mdi:clock-alert-outline",
-        value_fn=lambda data: data.get("next_outage"),
-    ),
-    KyivEnergySensorEntityDescription(
-        key="last_update",
-        name="Last Update",
-        icon="mdi:update",
-        value_fn=lambda data: data.get("last_update"),
+    KyivPowerOffSensorDescription(
+        key="next_poweron",
+        icon="mdi:calendar-check",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        name="Next power on",
+        val_func=lambda coordinator: coordinator.next_poweron,
     ),
 )
 
 
 async def async_setup_entry(
-    hass: HomeAssistant,
-    entry: ConfigEntry,
+    hass: HomeAssistant,  # noqa: ARG001
+    config_entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up Kyiv Energy sensors based on a config entry."""
-    coordinator: KyivEnergyCoordinator = hass.data[DOMAIN][entry.entry_id]
-
-    async_add_entities(
-        KyivEnergySensor(coordinator, description)
-        for description in SENSORS
-    )
+    """Set up the Kyiv PowerOff sensors."""
+    LOGGER.debug("Setup new entry: %s", config_entry)
+    coordinator: KyivPowerOffCoordinator = config_entry.runtime_data
+    async_add_entities(KyivPowerOffSensor(coordinator, description) for description in SENSOR_TYPES)
 
 
-class KyivEnergySensor(CoordinatorEntity[KyivEnergyCoordinator], SensorEntity):
-    """Representation of a Kyiv Energy sensor."""
-
-    entity_description: KyivEnergySensorEntityDescription
-
+class KyivPowerOffSensor(SensorEntity):
     def __init__(
         self,
-        coordinator: KyivEnergyCoordinator,
-        description: KyivEnergySensorEntityDescription,
+        coordinator: KyivPowerOffCoordinator,
+        entity_description: KyivPowerOffSensorDescription,
     ) -> None:
         """Initialize the sensor."""
-        super().__init__(coordinator)
-        self.entity_description = description
-        self._attr_unique_id = f"{coordinator.group}_{description.key}"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, coordinator.group)},
-            "name": f"Kyiv Energy Group {coordinator.group}",
-            "manufacturer": "Kyiv Energy Info",
-            "model": "Power Monitor",
-        }
+        self.coordinator = coordinator
+        self.entity_description = entity_description
+        self._attr_unique_id = (
+            f"{coordinator.config_entry.entry_id}-" f"{coordinator.group}-" f"{self.entity_description.key}"
+        )
 
     @property
-    def native_value(self) -> Any:
+    def native_value(self) -> str | None:
         """Return the state of the sensor."""
-        if self.entity_description.value_fn:
-            return self.entity_description.value_fn(self.coordinator.data)
-        return None
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Return additional state attributes."""
-        if self.entity_description.key == "status":
-            return {
-                "schedule": self.coordinator.data.get("schedule", {}),
-                "group": self.coordinator.data.get("group"),
-            }
-        return None
+        return self.entity_description.val_func(self.coordinator)  # type: ignore

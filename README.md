@@ -1,24 +1,39 @@
-# Kyiv Energy Monitor для Home Assistant
+[![SWUbanner](https://raw.githubusercontent.com/vshymanskyy/StandWithUkraine/main/banner-direct-single.svg)](https://stand-with-ukraine.pp.ua/)
 
-Интеграция для мониторинга графиков отключений электроэнергии в Киеве.
+# ⚡️ Home Assistant Kyiv PowerOff
+
+Интеграция для мониторинга графиков отключений электроэнергии в Киеве на основе данных с [EnergyUA][energyua].
+
+Эта интеграция для [Home Assistant][home-assistant] предоставляет информацию о плановых отключениях электроэнергии в Киеве: календарь плановых отключений, сенсоры времени следующего включения и отключения электричества.
+
+**💡 Примечание:** Этот проект не связан с [EnergyUA][energyua] или энергопоставщиками. Интеграция разработана независимо. Предоставляемые данные могут быть неточными или вводящими в заблуждение, следуйте официальным каналам для получения надежной информации.
+
+> Эта интеграция основана на [ha-lviv-poweroff](https://github.com/tsdaemon/ha-lviv-poweroff) от [tsdaemon](https://github.com/tsdaemon) и адаптирована для Киева.
 
 ## Возможности
 
-- Мониторинг текущего статуса электроснабжения
-- Отслеживание графика отключений по группам
-- Информация о следующем планируемом отключении
-- Автоматическое обновление данных каждые 5 минут
+- 📊 **Сенсоры статуса электроэнергии**
+  - Текущий статус электроснабжения (Power ON/OFF)
+  - Время следующего отключения
+  - Время следующего включения
+
+- 📅 **Календарь отключений**
+  - Визуализация графика отключений
+  - Интеграция с календарем Home Assistant
+
+- 🔄 **Автоматическое обновление**
+  - Данные обновляются каждые 10 минут
+  - Поддержка групп отключений 1.1, 1.2, 2.1, 2.2, 3.1, 3.2
 
 ## Установка
 
 ### Вариант 1: HACS (рекомендуется)
 
 1. Откройте HACS в Home Assistant
-2. Перейдите в "Integrations"
-3. Нажмите на три точки в правом верхнем углу
-4. Выберите "Custom repositories"
-5. Добавьте URL этого репозитория
-6. Найдите "Kyiv Energy Monitor" и установите
+2. Перейдите в **Integrations** → **...** (три точки) → **Custom repositories**
+3. Добавьте URL этого репозитория: `https://github.com/artjazz111/desktop-tutorial`
+4. Выберите **Integration** в качестве категории
+5. Найдите **Kyiv Power Offline** и установите
 
 ### Вариант 2: Ручная установка
 
@@ -27,87 +42,98 @@
 
 ## Настройка
 
-1. Перейдите в Настройки → Устройства и службы
-2. Нажмите "+ Добавить интеграцию"
-3. Найдите "Kyiv Energy Monitor"
-4. Введите номер вашей группы отключений (1-6)
-5. Нажмите "Отправить"
+1. Перейдите в **Настройки** → **Устройства и службы**
+2. Нажмите **+ Добавить интеграцию**
+3. Найдите **Kyiv Power Offline**
+4. Выберите вашу группу отключений (1.1, 1.2, 2.1, 2.2, 3.1, 3.2)
 
-## Сенсоры
+### Как узнать свою группу?
 
-Интеграция создает следующие сенсоры:
+Посетите сайт [EnergyUA для Киева][energyua] и введите ваш адрес в поле поиска. Сайт покажет вашу группу отключений.
 
-- **Power Status** - текущий статус электроснабжения (on/off)
-- **Current Outage Group** - номер вашей группы отключений
-- **Next Outage** - время следующего планового отключения
-- **Last Update** - время последнего обновления данных
+## Использование
 
-## Использование в автоматизациях
+### Сенсоры
+
+После настройки интеграция создаст следующие сенсоры:
+
+- **Power state** (`sensor.kyiv_poweroff_[группа]_electricity`) - текущий статус электричества
+- **Next power off** (`sensor.kyiv_poweroff_[группа]_next_poweroff`) - время следующего отключения
+- **Next power on** (`sensor.kyiv_poweroff_[группа]_next_poweron`) - время следующего включения
+
+### Календарь
+
+Календарь отображает все запланированные отключения. Добавьте его на панель управления через [Calendar card][calendar-card].
+
+### Автоматизации
+
+Пример автоматизации для уведомления о скором отключении:
 
 ```yaml
 automation:
-  - alias: "Уведомление о отключении электричества"
+  - alias: "Уведомление за 30 минут до отключения"
     trigger:
-      - platform: state
-        entity_id: sensor.kyiv_energy_power_status
-        to: "off"
+      - platform: template
+        value_template: >
+          {{ (as_timestamp(states('sensor.kyiv_poweroff_1_1_next_poweroff')) -
+             as_timestamp(now())) < 1800 }}
     action:
       - service: notify.mobile_app
         data:
-          title: "Отключение электричества"
-          message: "Электричество отключено в вашей группе"
+          title: "Внимание!"
+          message: "Отключение электричества через 30 минут"
 ```
 
-## Важные замечания
+Пример включения устройств при появлении электричества:
 
-⚠️ **ВНИМАНИЕ**: Эта интеграция находится в стадии разработки.
-
-### Требуется доработка парсера
-
-Файл `coordinator.py` содержит заглушку для парсинга HTML страницы. Вам необходимо:
-
-1. Открыть сайт https://kyiv.energy-ua.info/grafik/Київ в браузере
-2. Изучить структуру HTML страницы (F12 → Inspector)
-3. Обновить метод `_parse_schedule()` в файле `custom_components/kyiv_energy/coordinator.py`
-4. Добавить логику парсинга для:
-   - Определения текущей активной группы отключений
-   - Извлечения расписания отключений
-   - Определения текущего статуса (есть свет/нет света)
-   - Расчета времени следующего отключения
-
-### Пример парсинга (нужно адаптировать под реальную структуру)
-
-```python
-def _parse_schedule(self, html: str) -> dict[str, Any]:
-    """Parse the HTML schedule page."""
-    soup = BeautifulSoup(html, "html.parser")
-
-    # Найти таблицу с расписанием
-    schedule_table = soup.find("table", class_="schedule-class")
-
-    # Найти текущую группу
-    current_group_elem = soup.find("div", class_="current-group")
-    current_group = current_group_elem.text if current_group_elem else "unknown"
-
-    # Парсинг расписания
-    schedule = {}
-    if schedule_table:
-        rows = schedule_table.find_all("tr")
-        for row in rows:
-            # Обработка строк таблицы
-            pass
-
-    # И так далее...
+```yaml
+automation:
+  - alias: "Включить свет при появлении электричества"
+    trigger:
+      - platform: state
+        entity_id: sensor.kyiv_poweroff_1_1_electricity
+        from: "Power OFF"
+        to: "Power ON"
+    action:
+      - service: light.turn_on
+        target:
+          entity_id: light.living_room
 ```
 
 ## Источник данных
 
-Данные получаются с сайта: https://kyiv.energy-ua.info/grafik/Київ
+Данные получаются с сайта: https://kyiv.energy-ua.info/
+
+## Технические детали
+
+- **Интервал обновления**: 10 минут (600 секунд)
+- **Поддерживаемые группы**: 1.1, 1.2, 2.1, 2.2, 3.1, 3.2
+- **Метод парсинга**: BeautifulSoup (HTML scraping)
+- **Требования**: beautifulsoup4>=4.12.0
 
 ## Поддержка
 
-Если у вас возникли проблемы или вопросы, создайте issue в репозитории.
+Если у вас возникли проблемы или вопросы:
+1. Проверьте, что вы выбрали правильную группу отключений
+2. Убедитесь, что сайт kyiv.energy-ua.info доступен
+3. Проверьте логи Home Assistant на наличие ошибок
+4. Создайте issue в репозитории
+
+## Благодарности
+
+- Оригинальная интеграция для Львова: [ha-lviv-poweroff](https://github.com/tsdaemon/ha-lviv-poweroff) by [@tsdaemon](https://github.com/tsdaemon)
+- Вдохновлено проектом [ha-yasno-outages](https://github.com/denysdovhan/ha-yasno-outages) by [@denysdovhan](https://github.com/denysdovhan)
+- Данные предоставлены [EnergyUA][energyua]
 
 ## Лицензия
 
 MIT License
+
+---
+
+**Слава Україні!** 🇺🇦
+
+<!-- References -->
+[energyua]: https://kyiv.energy-ua.info/
+[home-assistant]: https://www.home-assistant.io/
+[calendar-card]: https://www.home-assistant.io/dashboards/calendar/

@@ -1,106 +1,117 @@
-"""DataUpdateCoordinator for Kyiv Energy Monitor."""
-from __future__ import annotations
+"""Provides the KyivPowerOffCoordinator class for polling power off periods."""
 
-import logging
 from datetime import datetime, timedelta
-from typing import Any
+import logging
 
-import aiohttp
-from bs4 import BeautifulSoup
-
+from homeassistant.components.calendar import CalendarEvent
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, SCHEDULE_URL
+from .const import DOMAIN, POWEROFF_GROUP_CONF, UPDATE_INTERVAL, PowerOffGroup, STATE_ON, STATE_OFF
+from .energyua_scrapper import EnergyUaScrapper
+from .entities import PowerOffPeriod
 
-_LOGGER = logging.getLogger(__name__)
+LOGGER = logging.getLogger(__name__)
+
+TIMEFRAME_TO_CHECK = timedelta(hours=24)
 
 
-class KyivEnergyCoordinator(DataUpdateCoordinator[dict[str, Any]]):
-    """Class to manage fetching Kyiv Energy data."""
+class KyivPowerOffCoordinator(DataUpdateCoordinator):
+    """Coordinates the polling of power off periods."""
 
-    def __init__(
-        self,
-        hass: HomeAssistant,
-        session: aiohttp.ClientSession,
-        group: str,
-        update_interval: timedelta,
-    ) -> None:
-        """Initialize coordinator."""
+    config_entry: ConfigEntry
+
+    def __init__(self, hass: HomeAssistant, config_entry: ConfigEntry) -> None:
+        """Initialize the coordinator."""
         super().__init__(
             hass,
-            _LOGGER,
+            LOGGER,
             name=DOMAIN,
-            update_interval=update_interval,
+            update_interval=timedelta(seconds=UPDATE_INTERVAL),
         )
-        self.session = session
-        self.group = group
+        self.hass = hass
+        self.config_entry = config_entry
+        self.group: PowerOffGroup = config_entry.data[POWEROFF_GROUP_CONF]
+        self.api = EnergyUaScrapper(self.group)
+        self.periods: list[PowerOffPeriod] = []
 
-    async def _async_update_data(self) -> dict[str, Any]:
-        """Fetch data from API."""
+    async def _async_update_data(self) -> dict:
+        """Fetch power off periods from scrapper."""
         try:
-            headers = {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
-                "Accept-Language": "uk-UA,uk;q=0.9,en-US;q=0.8,en;q=0.7",
-                "Accept-Encoding": "gzip, deflate, br",
-                "Connection": "keep-alive",
-                "Upgrade-Insecure-Requests": "1",
-            }
-
-            async with self.session.get(
-                SCHEDULE_URL,
-                headers=headers,
-                timeout=aiohttp.ClientTimeout(total=30),
-            ) as response:
-                if response.status != 200:
-                    raise UpdateFailed(f"Error fetching data: {response.status}")
-
-                html = await response.text()
-                return self._parse_schedule(html)
-
-        except aiohttp.ClientError as err:
-            raise UpdateFailed(f"Error communicating with API: {err}") from err
+            await self._fetch_periods()
+            return {}  # noqa: TRY300
         except Exception as err:
-            raise UpdateFailed(f"Unexpected error: {err}") from err
+            LOGGER.exception("Cannot obtain power offs periods for group %s", self.group)
+            msg = f"Power offs not polled: {err}"
+            raise UpdateFailed(msg) from err
 
-    def _parse_schedule(self, html: str) -> dict[str, Any]:
-        """Parse the HTML schedule page."""
-        soup = BeautifulSoup(html, "html.parser")
+    async def _fetch_periods(self) -> None:
+        self.periods = await self.api.get_power_off_periods()
 
-        data = {
-            "group": self.group,
-            "status": "unknown",
-            "current_outage": False,
-            "next_outage": None,
-            "schedule": {},
-            "last_update": datetime.now().isoformat(),
-        }
+    def _get_next_power_change_dt(self, on: bool) -> datetime | None:
+        """Get the next power on/off."""
+        now = dt_util.now()
+        events = self.get_events_between(
+            now,
+            now + TIMEFRAME_TO_CHECK,
+        )
+        if on:
+            dts = sorted(event.end for event in events)
+        else:
+            dts = sorted(event.start for event in events)
+        LOGGER.debug("Next dts: %s", dts)
+        for dt in dts:
+            if dt > now:
+                return dt  # type: ignore
+        return None
 
-        try:
-            # TODO: Parse the actual HTML structure of the website
-            # This is a placeholder implementation that needs to be customized
-            # based on the actual structure of kyiv.energy-ua.info
+    @property
+    def next_poweroff(self) -> datetime | None:
+        """Get the next poweroff time."""
+        dt = self._get_next_power_change_dt(on=False)
+        LOGGER.debug("Next poweroff: %s", dt)
+        return dt
 
-            # Example parsing logic (needs to be adjusted):
-            # 1. Find the current active group
-            # 2. Parse the schedule table
-            # 3. Determine if power is currently off
-            # 4. Calculate next outage time
+    @property
+    def next_poweron(self) -> datetime | None:
+        """Get next connectivity time."""
+        dt = self._get_next_power_change_dt(on=True)
+        LOGGER.debug("Next powerof: %s", dt)
+        return dt
 
-            # For now, we'll return basic structure
-            _LOGGER.debug("Parsed HTML length: %d", len(html))
+    @property
+    def current_state(self) -> str:
+        """Get the current state."""
+        now = dt_util.now()
+        event = self.get_event_at(now)
+        return STATE_OFF if event else STATE_ON
 
-            # You can add more sophisticated parsing here based on the actual HTML structure
-            # For example:
-            # schedule_table = soup.find("table", class_="schedule")
-            # if schedule_table:
-            #     rows = schedule_table.find_all("tr")
-            #     for row in rows:
-            #         # Parse schedule data
-            #         pass
+    def get_event_at(self, at: datetime) -> CalendarEvent | None:
+        """Get the current event."""
+        for period in self.periods:
+            start, end = period.to_datetime_period(at.tzinfo)
+            if start <= at <= end:
+                return self._get_calendar_event(start, end)
+        return None
 
-        except Exception as err:
-            _LOGGER.error("Error parsing schedule: %s", err)
+    def get_events_between(
+        self,
+        start_date: datetime,
+        end_date: datetime,
+    ) -> list[CalendarEvent]:
+        """Get all events."""
+        events = []
+        for period in self.periods:
+            start, end = period.to_datetime_period(start_date.tzinfo)
+            if start_date <= start <= end_date or start_date <= end <= end_date:
+                events.append(self._get_calendar_event(start, end))
+        return events
 
-        return data
+    def _get_calendar_event(self, start: datetime, end: datetime) -> CalendarEvent:
+        return CalendarEvent(
+            start=start,
+            end=end,
+            summary=STATE_OFF,
+        )
