@@ -37,7 +37,7 @@
 
 ### Вариант 2: Ручная установка
 
-1. Скопируйте папку `custom_components/kyiv_energy` в папку `custom_components` вашей установки Home Assistant
+1. Скопируйте папку `custom_components/kyiv_poweroff` в папку `custom_components` вашей установки Home Assistant
 2. Перезапустите Home Assistant
 
 ## Настройка
