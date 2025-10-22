@@ -1,0 +1,20 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Setup Kyiv Energy Monitor",
+        "description": "Enter your power outage group number",
+        "data": {
+          "group": "Outage Group"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect",
+      "unknown": "Unknown error"
+    },
+    "abort": {
+      "already_configured": "This group is already configured"
+    }
+  }
+}
