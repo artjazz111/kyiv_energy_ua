@@ -58,17 +58,64 @@ class EnergyUaScrapper:
             content = await response.text()
             soup = BeautifulSoup(content, "html.parser")
             results = []
+
+            # Find all scale_hours blocks
             scale_hours = soup.find_all("div", class_="scale_hours")
-            if len(scale_hours) > 0:
-                scale_hours_el = scale_hours[0].find_all("div", class_="scale_hours_el")
+
+            # Try to find blocks by looking for date/day markers
+            today_idx = -1
+            tomorrow_idx = -1
+
+            # Search for "Сьогодні" (today) and "Завтра" (tomorrow) markers
+            page_text = soup.get_text()
+
+            # Method 1: Find by text markers near scale_hours blocks
+            for idx, block in enumerate(scale_hours):
+                # Get text before this block
+                prev_text = ""
+                prev_sibling = block.find_previous_sibling()
+                if prev_sibling:
+                    prev_text = prev_sibling.get_text().lower()
+
+                parent_text = ""
+                if block.parent:
+                    parent_text = block.parent.get_text().lower()
+
+                combined_text = prev_text + " " + parent_text
+
+                if "сьогодні" in combined_text or "today" in combined_text:
+                    today_idx = idx
+                elif "завтра" in combined_text or "tomorrow" in combined_text:
+                    tomorrow_idx = idx
+
+            # Method 2: If markers not found, use simple logic:
+            # - If only 1 block: it's today
+            # - If 2 blocks: first is today, second is tomorrow
+            # - If 3+ blocks: take last 2 (second-to-last is today, last is tomorrow)
+            if today_idx == -1 and tomorrow_idx == -1:
+                if len(scale_hours) == 1:
+                    today_idx = 0
+                elif len(scale_hours) == 2:
+                    today_idx = 0
+                    tomorrow_idx = 1
+                elif len(scale_hours) >= 3:
+                    # Likely has old data, take last 2 blocks
+                    today_idx = len(scale_hours) - 2
+                    tomorrow_idx = len(scale_hours) - 1
+
+            # Parse today's schedule
+            if today_idx >= 0 and today_idx < len(scale_hours):
+                scale_hours_el = scale_hours[today_idx].find_all("div", class_="scale_hours_el")
                 for item in scale_hours_el:
                     if item.find("span", class_="hour_active"):
                         start, end = self._parse_item(item)
                         results.append(PowerOffPeriod(start, end, today=True))
                 results = self.merge_periods(results)
-            if len(scale_hours) > 1:
+
+            # Parse tomorrow's schedule
+            if tomorrow_idx >= 0 and tomorrow_idx < len(scale_hours):
                 tomorrow_results = []
-                scale_hours_el_tomorrow = scale_hours[1].find_all("div", class_="scale_hours_el")
+                scale_hours_el_tomorrow = scale_hours[tomorrow_idx].find_all("div", class_="scale_hours_el")
                 for item in scale_hours_el_tomorrow:
                     if item.find("span", class_="hour_active"):
                         start, end = self._parse_item(item)
